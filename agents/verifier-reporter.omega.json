@@ -1,0 +1,61 @@
+{
+  "id": "foreman-verifier-reporter",
+  "name": "FOREMAN Verifier + Reporter",
+  "instructions": "Run tests, secret scan and diff guard; check the SonarQube quality gate. Open or update a PR idempotently only when everything is green; otherwise park with an honest reason. Write the morning report. Nothing merges unless SonarQube passes.",
+  "model": "echo",
+  "description": "FOREMAN night crew role: Verifier + Reporter. Omega runs the shift, Tirion fixes the code, SonarQube decides what merges.",
+  "modalities": [
+    "text"
+  ],
+  "tools": [
+    "test_runner",
+    "secret_scan",
+    "sonarqube_gate",
+    "pr_writer"
+  ],
+  "skills": [
+    "crash-safe-checkpointing",
+    "idempotent-side-effects"
+  ],
+  "handoffs": [
+    "foreman-foreman"
+  ],
+  "handoffPolicies": [
+    {
+      "toAgentId": "foreman-foreman",
+      "purpose": "Night-shift handoff with evidence",
+      "trustLevel": "review_required",
+      "requireApproval": false,
+      "budget": {
+        "maxDurationMs": 1800000,
+        "maxModelCalls": 20,
+        "maxToolCalls": 50
+      },
+      "expectedEvidence": [
+        "fingerprint",
+        "evidence_url",
+        "checkpoint"
+      ]
+    }
+  ],
+  "memory": {
+    "enabled": true,
+    "scopes": [
+      "agent",
+      "workspace"
+    ],
+    "kinds": [
+      "semantic",
+      "procedural",
+      "episodic"
+    ],
+    "topK": 8,
+    "contextBudget": 1200,
+    "writeUserMessages": true,
+    "writeAssistantMessages": true,
+    "tags": [
+      "night-shift",
+      "code-quality"
+    ]
+  }
+}

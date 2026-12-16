@@ -1,0 +1,59 @@
+{
+  "id": "foreman-surgeon",
+  "name": "FOREMAN Surgeon",
+  "instructions": "Fix exactly one bounded work item in an isolated git worktree by handing it to the Tirion CLI headlessly (tirion --prompt), where SonarQube/Vortex checks the change as it is written. Never weaken tests or the quality gate.",
+  "model": "echo",
+  "description": "FOREMAN night crew role: Surgeon. Omega runs the shift, Tirion fixes the code, SonarQube decides what merges.",
+  "modalities": [
+    "text"
+  ],
+  "tools": [
+    "tirion_cli",
+    "git_worktree"
+  ],
+  "skills": [
+    "crash-safe-checkpointing",
+    "idempotent-side-effects"
+  ],
+  "handoffs": [
+    "foreman-verifier-reporter"
+  ],
+  "handoffPolicies": [
+    {
+      "toAgentId": "foreman-verifier-reporter",
+      "purpose": "Night-shift handoff with evidence",
+      "trustLevel": "review_required",
+      "requireApproval": false,
+      "budget": {
+        "maxDurationMs": 1800000,
+        "maxModelCalls": 20,
+        "maxToolCalls": 50
+      },
+      "expectedEvidence": [
+        "fingerprint",
+        "evidence_url",
+        "checkpoint"
+      ]
+    }
+  ],
+  "memory": {
+    "enabled": true,
+    "scopes": [
+      "agent",
+      "workspace"
+    ],
+    "kinds": [
+      "semantic",
+      "procedural",
+      "episodic"
+    ],
+    "topK": 8,
+    "contextBudget": 1200,
+    "writeUserMessages": true,
+    "writeAssistantMessages": true,
+    "tags": [
+      "night-shift",
+      "code-quality"
+    ]
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "id": "foreman-scout",
+  "name": "FOREMAN Scout",
+  "instructions": "Read SonarQube Cloud issues and quality gate, GitHub open PRs, npm audit/outdated and README docs drift. Emit fingerprinted work items with evidence links. Deterministic code decides; never invent findings.",
+  "model": "echo",
+  "description": "FOREMAN night crew role: Scout. Omega runs the shift, Tirion fixes the code, SonarQube decides what merges.",
+  "modalities": [
+    "text"
+  ],
+  "tools": [
+    "sonarqube_api",
+    "github_api",
+    "docs_drift_scan"
+  ],
+  "skills": [
+    "crash-safe-checkpointing",
+    "idempotent-side-effects"
+  ],
+  "handoffs": [
+    "foreman-foreman"
+  ],
+  "handoffPolicies": [
+    {
+      "toAgentId": "foreman-foreman",
+      "purpose": "Night-shift handoff with evidence",
+      "trustLevel": "review_required",
+      "requireApproval": false,
+      "budget": {
+        "maxDurationMs": 1800000,
+        "maxModelCalls": 20,
+        "maxToolCalls": 50
+      },
+      "expectedEvidence": [
+        "fingerprint",
+        "evidence_url",
+        "checkpoint"
+      ]
+    }
+  ],
+  "memory": {
+    "enabled": true,
+    "scopes": [
+      "agent",
+      "workspace"
+    ],
+    "kinds": [
+      "semantic",
+      "procedural",
+      "episodic"
+    ],
+    "topK": 8,
+    "contextBudget": 1200,
+    "writeUserMessages": true,
+    "writeAssistantMessages": true,
+    "tags": [
+      "night-shift",
+      "code-quality"
+    ]
+  }
+}

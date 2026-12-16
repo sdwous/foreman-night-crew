@@ -1,0 +1,19 @@
+{
+  "name": "foreman-night-crew",
+  "version": "1.0.0",
+  "description": "Omega runs the shift. Tirion fixes the code. SonarQube decides what merges.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "foreman": "bin/foreman.mjs" },
+  "scripts": {
+    "shift": "node bin/foreman.mjs shift",
+    "scout": "node bin/foreman.mjs scout",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.0.1",
+    "@future-agi/omega-sdk": "1.0.1",
+    "@future-agi/omega-memory": "1.0.1"
+  },
+  "engines": { "node": ">=22.18" }
+}
