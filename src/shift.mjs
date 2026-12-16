@@ -2,7 +2,7 @@
 // Checkpoint after every step; SIGKILL mid-job resumes without repeating
 // finished work. Heartbeat every 5 minutes proves the unattended window.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { ShiftLog, verifyLog } from './log.mjs';
 import { Queue } from './queue.mjs';
 import { scoutLocal, scoutSonar, scoutGitHub, sonarGate } from './scout.mjs';
@@ -13,7 +13,7 @@ import { morningReport } from './report.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function runShift(config) {
-  const {
+  let {
     targetDir,
     targetRepo, // owner/repo or null
     sonarProject = null,
@@ -25,7 +25,8 @@ export async function runShift(config) {
     budget = 12,
     runId = new Date().toISOString().slice(0, 10) + '-' + Math.random().toString(36).slice(2, 8),
   } = config;
-  const runDir = join(runsDir, runId);
+  targetDir = resolve(targetDir);
+  const runDir = join(resolve(runsDir), runId);
   mkdirSync(runDir, { recursive: true });
   const log = new ShiftLog(join(runDir, 'shift.jsonl'), runId);
   const queue = new Queue(join(runDir, 'queue.json'), { budget });
@@ -92,7 +93,7 @@ export async function runShift(config) {
         'commit', '-m', `fix: ${item.title}`, '-m', `Evidence: ${item.evidence}\nFingerprint: ${item.fingerprint}\nVerified: tests, secret scan, diff guard, SonarQube gate policy.`]);
       let pr = null;
       if (targetRepo && githubToken) {
-        git(worktree, ['push', '-u', 'origin', branch]);
+        git(worktree, ['push', '-u', `https://x-access-token:${githubToken}@github.com/${targetRepo}.git`, branch]);
         const opened = await openPrIdempotent(targetRepo, githubToken, {
           branch,
           title: `fix: ${item.title}`,
