@@ -93,6 +93,7 @@ export async function runShift(config) {
         'commit', '-m', `fix: ${item.title}`, '-m', `Evidence: ${item.evidence}\nFingerprint: ${item.fingerprint}\nVerified: tests, secret scan, diff guard, SonarQube gate policy.`]);
       let pr = null;
       if (targetRepo && githubToken) {
+       try {
         git(worktree, ['push', '-u', `https://x-access-token:${githubToken}@github.com/${targetRepo}.git`, branch]);
         const opened = await openPrIdempotent(targetRepo, githubToken, {
           branch,
@@ -101,6 +102,11 @@ export async function runShift(config) {
         });
         pr = opened.url;
         log.write('pr', { fingerprint: item.fingerprint, ...opened });
+       } catch (err) {
+        // Network failure must not park a verified fix: branch stays local,
+        // morning report shows it, next shift retries the push/PR.
+        log.write('pr-error', { fingerprint: item.fingerprint, error: err.message.slice(0, 200), branch });
+       }
       } else {
         log.write('pr-skipped', { fingerprint: item.fingerprint, reason: 'no target repo/token configured; verified branch kept locally', branch });
       }
