@@ -67,16 +67,26 @@ export function applyFix(item, worktree, { useTirion = true, requireTirion = fal
     const summary = codemod(item, worktree);
     let tirionNote = 'tirion not available on this host; deterministic codemod only';
     if (useTirion && tirionAvailable()) {
-      try {
-        runTirion(
-          `Review this automated fix for "${item.title}". Evidence: ${item.evidence}. ` +
-            'If the change in the working tree is wrong or incomplete, correct it. ' +
-            'Do not weaken tests. Do not commit secrets. Keep SonarQube checks passing.',
-          worktree,
-        );
-        tirionNote = 'tirion reviewed the codemod in the worktree';
-      } catch (err) {
-        tirionNote = `tirion review failed (${safeError(err, 120)}); codemod kept for verifier`;
+      // One retry: a local-model Tirion turn can die transiently (Ollama
+      // restart / memory pressure) and must not park the whole item.
+      let lastErr = null;
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+          runTirion(
+            `Review this automated fix for "${item.title}". Evidence: ${item.evidence}. ` +
+              'If the change in the working tree is wrong or incomplete, correct it. ' +
+              'Do not weaken tests. Do not commit secrets. Keep SonarQube checks passing.',
+            worktree,
+          );
+          tirionNote = 'tirion reviewed the codemod in the worktree';
+          lastErr = null;
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (lastErr) {
+        tirionNote = `tirion review failed after 2 attempts (${safeError(lastErr, 240)}); codemod kept for verifier`;
         if (requireTirion) throw new Error(tirionNote);
       }
     } else if (requireTirion) {

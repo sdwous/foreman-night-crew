@@ -246,6 +246,9 @@ export async function runShift(config) {
           steps: run.steps.map((s) => s.nodeId),
           checkpoints: run.checkpoints?.length ?? 0,
           outcome: state.outcome,
+          // Honest failure detail: a failed cycle must say why, not just fail.
+          error: run.status === 'succeeded' ? null
+            : safeError(run.error ?? run.steps.find((s) => s.error)?.error ?? 'workflow failed without error detail', 300),
         });
         try {
           await omegaStore.save({ workflow: workflow.workflow, input: { input: { cycle } }, run });
