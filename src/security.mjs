@@ -19,7 +19,7 @@ const PATTERNS = [
   // Generic assignments: token=..., "api_key": "...", password: ...
   {
     name: 'credential-assignment',
-    re: /\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|password|passwd|secret|token)\s*["']?\s*[:=]\s*["']?)[^\s"',}]{8,}/gi,
+    re: /\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|password|passwd|secret|token)[\s"']*[:=][\s"']*)[^\s"',}]{8,}/gi,
     replace: '$1[REDACTED]',
   },
 ];
