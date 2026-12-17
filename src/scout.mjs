@@ -5,7 +5,11 @@ import { join, relative } from 'node:path';
 import { fingerprint } from './queue.mjs';
 
 async function getJson(url, headers = {}) {
-  const res = await fetch(url, { headers: { 'User-Agent': 'foreman-night-crew', ...headers } });
+  // Hard timeout: a hung egress must fail the scout source, never the shift.
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'foreman-night-crew', ...headers },
+    signal: AbortSignal.timeout(30000),
+  });
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   return res.json();
 }

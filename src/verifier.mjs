@@ -99,7 +99,7 @@ export async function openPrIdempotent(ownerRepo, token, { branch, title, body }
   const owner = ownerRepo.split('/')[0];
   const existing = await fetch(
     `https://api.github.com/repos/${ownerRepo}/pulls?state=open&head=${owner}:${encodeURIComponent(branch)}`,
-    { headers },
+    { headers, signal: AbortSignal.timeout(30000) },
   ).then((r) => r.json());
   if (Array.isArray(existing) && existing.length) {
     return { created: false, url: existing[0].html_url, number: existing[0].number };
@@ -108,6 +108,7 @@ export async function openPrIdempotent(ownerRepo, token, { branch, title, body }
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ title, body, head: branch, base: 'main' }),
+    signal: AbortSignal.timeout(30000),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(`create PR failed HTTP ${res.status}: ${data.message ?? ''}`);
