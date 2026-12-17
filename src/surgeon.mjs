@@ -9,7 +9,7 @@ import { redactSecrets, safeError } from './security.mjs';
 
 export function tirionAvailable() {
   try {
-    execFileSync('tirion', ['--version'], { stdio: 'pipe', timeout: 15000 });
+    execFileSync('/home/hatch/.local/bin/tirion', ['--version'], { stdio: 'pipe', timeout: 15000, env: { ...process.env, PATH: '/usr/local/bin:/usr/bin:/bin' } });
     return true;
   } catch {
     return false;
@@ -20,7 +20,7 @@ export function runTirion(prompt, cwd, timeoutMs = 45 * 60 * 1000) {
   // One local-model Tirion turn prompt-processes ~8.3k tokens at
   // ~10 tok/s on a small VM, so the old 10-minute cap always timed out.
   // Env defaults keep the run free/local; explicit env wins.
-  const out = execFileSync('tirion', ['--prompt', prompt], {
+  const out = execFileSync('/home/hatch/.local/bin/tirion', ['--prompt', prompt], {
     cwd,
     encoding: 'utf8',
     timeout: timeoutMs,
@@ -30,6 +30,7 @@ export function runTirion(prompt, cwd, timeoutMs = 45 * 60 * 1000) {
       TIRION_BUILD_PROVIDER_PROFILE: 'ollama',
       OLLAMA_NUM_CTX: '16384',
       ...process.env,
+      PATH: '/usr/local/bin:/usr/bin:/bin',
     },
   });
   return redactSecrets(out).slice(-4000);
@@ -97,11 +98,11 @@ export function applyFix(item, worktree, { useTirion = true, requireTirion = fal
 
 export function git(cwd, args, env = {}) {
   try {
-    return execFileSync('git', args, {
+    return execFileSync('/usr/bin/git', args, {
       cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, ...env },
+      env: { ...process.env, PATH: '/usr/local/bin:/usr/bin:/bin', ...env },
     }).trim();
   } catch (err) {
     // Git echoes remote URLs (with credentials) in push errors. Never let

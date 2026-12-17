@@ -4,6 +4,7 @@
 // Checkpoint after every step; SIGKILL mid-job resumes without repeating
 // finished work. Heartbeat runs on its own timer, independent of polling.
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import {
   defineWorkflow,
@@ -41,7 +42,7 @@ export async function runShift(config) {
     pollMs = 15 * 60 * 1000,
     heartbeatMs = 5 * 60 * 1000,
     budget = 12,
-    runId = new Date().toISOString().slice(0, 10) + '-' + Math.random().toString(36).slice(2, 8),
+    runId = new Date().toISOString().slice(0, 10) + '-' + randomBytes(4).toString('hex'),
     omegaModel = process.env.FOREMAN_OMEGA_MODEL ?? 'echo',
     requireTirion = false,
     allowLocalDone = false,

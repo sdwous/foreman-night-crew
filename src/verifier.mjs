@@ -15,7 +15,7 @@ export function diffGuard(worktree, { maxLines = 400, denylist = [/^\.env/, /pac
   let lines = 0;
   for (const row of numstat.split('\n').filter(Boolean)) {
     const [add, del] = row.split('\t');
-    lines += (parseInt(add, 10) || 0) + (parseInt(del, 10) || 0);
+    lines += (Number.parseInt(add, 10) || 0) + (Number.parseInt(del, 10) || 0);
   }
   const denied = files.filter((f) => denylist.some((re) => re.test(f)));
   return {
