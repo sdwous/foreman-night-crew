@@ -144,6 +144,20 @@ export function makeWorktree(targetDir, branch, dest) {
   if (existsSync(dest)) {
     git(targetDir, ['worktree', 'remove', '--force', dest]);
   }
+  // A crashed earlier shift can leave this branch checked out in a stale
+  // worktree; remove any such worktree or branch -D silently fails and
+  // worktree add dies with "branch already exists".
+  try {
+    git(targetDir, ['worktree', 'prune']);
+    const list = git(targetDir, ['worktree', 'list', '--porcelain']);
+    let current = null;
+    for (const line of list.split('\n')) {
+      if (line.startsWith('worktree ')) current = line.slice(9);
+      if (line === `branch refs/heads/${branch}` && current && current !== dest) {
+        git(targetDir, ['worktree', 'remove', '--force', current]);
+      }
+    }
+  } catch { /* best effort; branch delete below is the real gate */ }
   try {
     git(targetDir, ['branch', '-D', branch]);
   } catch { /* branch may not exist */ }
