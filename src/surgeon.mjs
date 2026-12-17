@@ -16,12 +16,21 @@ export function tirionAvailable() {
   }
 }
 
-export function runTirion(prompt, cwd, timeoutMs = 10 * 60 * 1000) {
+export function runTirion(prompt, cwd, timeoutMs = 45 * 60 * 1000) {
+  // One local-model Tirion turn prompt-processes ~8.3k tokens at
+  // ~10 tok/s on a small VM, so the old 10-minute cap always timed out.
+  // Env defaults keep the run free/local; explicit env wins.
   const out = execFileSync('tirion', ['--prompt', prompt], {
     cwd,
     encoding: 'utf8',
     timeout: timeoutMs,
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      TIRION_OFFLINE: '1',
+      TIRION_BUILD_PROVIDER_PROFILE: 'ollama',
+      OLLAMA_NUM_CTX: '16384',
+      ...process.env,
+    },
   });
   return redactSecrets(out).slice(-4000);
 }
