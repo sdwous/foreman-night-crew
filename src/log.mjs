@@ -3,6 +3,7 @@
 import { appendFileSync, existsSync, readFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
+import { redactDeep, assertNoSecrets } from './security.mjs';
 
 export function hashLine(prevHash, body) {
   return createHash('sha256').update(prevHash + JSON.stringify(body)).digest('hex');
@@ -25,16 +26,17 @@ export class ShiftLog {
     }
   }
   write(type, data = {}) {
-    const body = {
+    const body = redactDeep({
       seq: this.seq + 1,
       ts: new Date().toISOString(),
       runId: this.runId,
       type,
       ...data,
-    };
+    });
     const hash = hashLine(this.prevHash, body);
     const line = { ...body, prevHash: this.prevHash, hash };
-    appendFileSync(this.path, JSON.stringify(line) + '\n');
+    // Fail closed: never persist a line that still carries a secret.
+    appendFileSync(this.path, assertNoSecrets(JSON.stringify(line), 'shift log line') + '\n');
     this.seq = body.seq;
     this.prevHash = hash;
     return line;

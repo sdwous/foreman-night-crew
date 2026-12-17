@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
+import { redactDeep } from './security.mjs';
 
 export function fingerprint(rule, file, context, target) {
   return createHash('sha256').update([rule, file, context, target].join('|')).digest('hex').slice(0, 16);
@@ -32,7 +33,15 @@ export class Queue {
   add(item) {
     const key = item.fingerprint;
     if (this.state.items[key]) return { added: false, item: this.state.items[key] };
-    this.state.items[key] = { ...item, status: 'queued', attempts: 0, history: [] };
+    // Dedupe overlapping fixes: same rule + file + base SHA is one job,
+    // even when line-level fingerprints differ.
+    if (item.overlapKey) {
+      const overlap = Object.values(this.state.items).find(
+        (i) => i.overlapKey === item.overlapKey && ['queued', 'leased', 'done'].includes(i.status),
+      );
+      if (overlap) return { added: false, item: overlap, overlap: true };
+    }
+    this.state.items[key] = { ...redactDeep(item), status: 'queued', attempts: 0, history: [] };
     this.save();
     return { added: true, item: this.state.items[key] };
   }
@@ -50,6 +59,7 @@ export class Queue {
   }
   complete(fp, outcome) {
     const item = this.state.items[fp];
+    outcome = redactDeep(outcome);
     item.status = outcome.status; // 'done' | 'parked'
     item.result = outcome;
     item.history.push({ at: new Date().toISOString(), ...outcome });
@@ -59,6 +69,7 @@ export class Queue {
   }
   fail(fp, reason) {
     const item = this.state.items[fp];
+    reason = redactDeep(String(reason));
     item.attempts += 1;
     item.history.push({ at: new Date().toISOString(), status: 'failed', reason });
     if (item.attempts >= this.maxAttempts) {

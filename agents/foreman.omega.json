@@ -8,12 +8,7 @@
     "text"
   ],
   "tools": [
-    "durable_queue",
-    "policy_engine"
-  ],
-  "skills": [
-    "crash-safe-checkpointing",
-    "idempotent-side-effects"
+    "foreman_dispatch"
   ],
   "handoffs": [
     "foreman-surgeon",

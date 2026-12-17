@@ -67,7 +67,7 @@ function walk(dir, out = []) {
 
 // Docs drift: README documents npm scripts that do not exist (or vice versa),
 // and source files carry leftover console.log / TODO debt.
-export function scoutLocal(targetDir, target) {
+export function scoutLocal(targetDir, target, baseSha = 'HEAD') {
   const items = [];
   const pkgPath = join(targetDir, 'package.json');
   const readmePath = join(targetDir, 'README.md');
@@ -79,6 +79,7 @@ export function scoutLocal(targetDir, target) {
       if (!pkg.scripts?.[script]) {
         items.push({
           fingerprint: fingerprint('docs-drift-script', 'README.md', script, target),
+          overlapKey: `docs-drift-script|README.md|${script}|${baseSha}`,
           source: 'docs-drift',
           rule: 'docs-drift-script',
           title: `README documents "npm run ${script}" but package.json has no such script`,
@@ -95,21 +96,25 @@ export function scoutLocal(targetDir, target) {
     if (!/\.(mjs|js|ts)$/.test(file) || file.includes('/test/')) continue;
     const rel = relative(targetDir, file);
     const lines = readFileSync(file, 'utf8').split('\n');
-    lines.forEach((line, i) => {
-      if (/console\.log\(/.test(line)) {
-        items.push({
-          fingerprint: fingerprint('no-console-log', rel, line.trim(), target),
-          source: 'local-scan',
-          rule: 'no-console-log',
-          title: `Leftover console.log in ${rel}:${i + 1}`,
-          file: rel,
-          line: i + 1,
-          severity: 2,
-          evidence: `${rel}:${i + 1}: ${line.trim()}`,
-          tier: 'A',
-        });
-      }
-    });
+    // One work item per file: line-level items from the same base produced
+    // overlapping duplicate PRs. The codemod removes every leftover line.
+    const hits = lines
+      .map((line, i) => ({ line: line.trim(), n: i + 1 }))
+      .filter(({ line }) => /console\.log\(/.test(line));
+    if (hits.length) {
+      items.push({
+        fingerprint: fingerprint('no-console-log', rel, baseSha, target),
+        overlapKey: `no-console-log|${rel}|${baseSha}`,
+        source: 'local-scan',
+        rule: 'no-console-log',
+        title: `Leftover console.log in ${rel} (${hits.length} line${hits.length === 1 ? '' : 's'})`,
+        file: rel,
+        line: hits[0].n,
+        severity: 2,
+        evidence: hits.map(({ line, n }) => `${rel}:${n}: ${line}`).join('; '),
+        tier: 'A',
+      });
+    }
   }
   return items;
 }

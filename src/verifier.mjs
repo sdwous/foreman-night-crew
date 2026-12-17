@@ -6,14 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git } from './surgeon.mjs';
 import { sonarGate } from './scout.mjs';
-
-const SECRET_PATTERNS = [
-  /ghp_[A-Za-z0-9]{30,}/,
-  /github_pat_[A-Za-z0-9_]{30,}/,
-  /sk-[A-Za-z0-9]{32,}/,
-  /-----BEGIN (RSA |EC )?PRIVATE KEY-----/,
-  /AKIA[0-9A-Z]{16}/,
-];
+import { findSecrets, redactSecrets } from './security.mjs';
 
 export function diffGuard(worktree, { maxLines = 400, denylist = [/^\.env/, /package-lock\.json$/] } = {}) {
   const stat = git(worktree, ['diff', '--stat', 'HEAD']);
@@ -37,7 +30,7 @@ export function diffGuard(worktree, { maxLines = 400, denylist = [/^\.env/, /pac
 
 export function secretScan(worktree) {
   const diff = git(worktree, ['diff', 'HEAD']);
-  const hits = SECRET_PATTERNS.filter((re) => re.test(diff)).map(String);
+  const hits = findSecrets(diff);
   return { ok: hits.length === 0, hits };
 }
 
@@ -53,7 +46,7 @@ export function runTests(worktree) {
     });
     return { ok: true, tail: out.slice(-1000) };
   } catch (err) {
-    return { ok: false, tail: `${err.stdout ?? ''}${err.stderr ?? ''}`.slice(-1500) };
+    return { ok: false, tail: redactSecrets(`${err.stdout ?? ''}${err.stderr ?? ''}`).slice(-1500) };
   }
 }
 
@@ -65,23 +58,33 @@ export async function verify(item, worktree, config) {
   checks.push({ name: 'secret-scan', ok: secrets.ok, detail: secrets.ok ? 'clean' : `patterns matched: ${secrets.hits.join(', ')}` });
   const tests = runTests(worktree);
   checks.push({ name: 'tests', ok: tests.ok, detail: tests.ok ? 'npm test passed' : tests.tail });
+  // Fail closed: no SonarQube project, an unreachable gate, or a non-OK
+  // gate all block the PR. The only escape hatch is an explicit local
+  // (non-qualifying) run flag, recorded in the check detail.
   let gate = { status: 'UNKNOWN' };
   if (config.sonarProject) {
     try {
       gate = await sonarGate(config.sonarProject);
     } catch (err) {
-      gate = { status: 'UNKNOWN', reason: err.message };
+      gate = { status: 'UNKNOWN', reason: redactSecrets(err.message) };
     }
-    // The gate that decides merges is the branch analysis after push; here we
-    // record the current main gate and refuse to open a PR into a red main
-    // unless the fix itself is the gate repair (tier A docs/log fixes).
     checks.push({
       name: 'sonarqube-gate-main',
-      ok: gate.status === 'OK' || item.tier === 'A',
-      detail: `main gate=${gate.status}${item.tier === 'A' ? ' (tier A fix allowed to open PR for branch analysis)' : ''}`,
+      ok: gate.status === 'OK',
+      detail: `main gate=${gate.status}${gate.reason ? ` (${gate.reason})` : ''}`,
+    });
+  } else if (config.allowUnconfiguredSonar) {
+    checks.push({
+      name: 'sonarqube-gate-main',
+      ok: true,
+      detail: 'LOCAL NON-QUALIFYING RUN: SonarQube not configured (explicit --allow-unconfigured-sonar)',
     });
   } else {
-    checks.push({ name: 'sonarqube-gate-main', ok: true, detail: 'SonarQube project not configured yet — PR opens for branch analysis; merge stays blocked until the quality gate passes' });
+    checks.push({
+      name: 'sonarqube-gate-main',
+      ok: false,
+      detail: 'SonarQube project not configured — failing closed, no PR',
+    });
   }
   return { ok: checks.every((c) => c.ok), checks, guard, gate };
 }

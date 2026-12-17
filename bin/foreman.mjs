@@ -10,6 +10,7 @@ const arg = (name, fallback = null) => {
   const i = rest.indexOf('--' + name);
   return i >= 0 ? rest[i + 1] : fallback;
 };
+const flag = (name) => rest.includes('--' + name);
 
 if (cmd === 'shift') {
   const result = await runShift({
@@ -22,6 +23,10 @@ if (cmd === 'shift') {
     heartbeatMs: Number(arg('heartbeat-ms', 5 * 60 * 1000)),
     budget: Number(arg('budget', 12)),
     runId: arg('run-id', undefined),
+    omegaModel: arg('omega-model', process.env.FOREMAN_OMEGA_MODEL ?? 'echo'),
+    requireTirion: flag('require-tirion'),
+    allowLocalDone: flag('allow-local-done'),
+    allowUnconfiguredSonar: flag('allow-unconfigured-sonar'),
   });
   console.log(JSON.stringify(result, null, 2));
 } else if (cmd === 'scout') {
@@ -36,6 +41,9 @@ Usage:
   foreman shift [--target-dir DIR] [--target-repo owner/repo]
                 [--sonar-project KEY] [--duration-ms N] [--poll-ms N]
                 [--heartbeat-ms N] [--budget N] [--run-id ID]
+                [--omega-model MODEL] [--require-tirion]
+                [--allow-local-done] [--allow-unconfigured-sonar]
+                (the two --allow-* flags are for local non-qualifying runs)
   foreman scout [--target-dir DIR]
   foreman verify-log runs/<run-id>/shift.jsonl
 

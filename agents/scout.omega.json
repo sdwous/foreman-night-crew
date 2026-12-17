@@ -8,13 +8,7 @@
     "text"
   ],
   "tools": [
-    "sonarqube_api",
-    "github_api",
-    "docs_drift_scan"
-  ],
-  "skills": [
-    "crash-safe-checkpointing",
-    "idempotent-side-effects"
+    "scout_cycle"
   ],
   "handoffs": [
     "foreman-foreman"

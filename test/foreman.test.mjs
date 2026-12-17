@@ -8,6 +8,8 @@ import { ShiftLog, verifyLog } from '../src/log.mjs';
 import { Queue, fingerprint } from '../src/queue.mjs';
 import { scoutLocal } from '../src/scout.mjs';
 import { morningReport } from '../src/report.mjs';
+import { redactSecrets, findSecrets } from '../src/security.mjs';
+import { verify } from '../src/verifier.mjs';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'foreman-'));
 
@@ -54,6 +56,53 @@ test('scout finds docs drift and console.log debt with evidence', () => {
   assert.ok(items.every((i) => i.evidence && i.fingerprint));
 });
 
+test('secret redaction catches gho_ tokens and credential URLs', () => {
+  const fake = 'gho_' + 'A'.repeat(36);
+  const line = `fatal: https://x-access-token:${fake}@github.com/o/r.git Authorization: Bearer ${fake}`;
+  const redacted = redactSecrets(line);
+  assert.equal(redacted.includes(fake), false);
+  assert.deepEqual(findSecrets(redacted), []);
+  assert.ok(findSecrets(line).includes('github-token'));
+  const dir = tmp();
+  const path = join(dir, 'shift.jsonl');
+  const log = new ShiftLog(path, 'secret-test');
+  log.write('pr-error', { error: line });
+  assert.equal(readFileSync(path, 'utf8').includes(fake), false);
+  assert.equal(verifyLog(path).ok, true);
+});
+
+test('scout aggregates console.log per file and queue dedupes overlap', () => {
+  const dir = tmp();
+  mkdirSync(join(dir, 'src'));
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: {} }));
+  writeFileSync(join(dir, 'README.md'), 'hi');
+  writeFileSync(join(dir, 'src/a.mjs'), "console.log('one');\nconsole.log('two');\nexport const x = 1;\n");
+  const items = scoutLocal(dir, 'target', 'base123');
+  assert.equal(items.filter((i) => i.rule === 'no-console-log').length, 1);
+  const q = new Queue(join(dir, 'queue.json'));
+  assert.equal(q.add(items[0]).added, true);
+  const dupe = { ...items[0], fingerprint: 'different-fingerprint' };
+  const res = q.add(dupe);
+  assert.equal(res.added, false);
+  assert.equal(res.overlap, true);
+});
+
+test('verifier fails closed without a SonarQube project', async () => {
+  const dir = tmp();
+  mkdirSync(join(dir, 'src'));
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }));
+  writeFileSync(join(dir, 'src/a.mjs'), 'export const x = 1;\n');
+  const { execFileSync } = await import('node:child_process');
+  const git = (args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+  git(['init', '-b', 'main']);
+  git(['add', '-A']);
+  git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-m', 'init']);
+  writeFileSync(join(dir, 'src/a.mjs'), 'export const x = 2;\n');
+  const verdict = await verify({ tier: 'A' }, dir, { sonarProject: null });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.checks.find((c) => c.name === 'sonarqube-gate-main').ok, false);
+});
+
 test('morning report is honest about parked items', () => {
   const { md } = morningReport({
     runId: 'r1', startedAt: 'a', endedAt: 'b', logLines: 10, gate: { status: 'ERROR' },
@@ -84,13 +133,16 @@ test('pull-the-plug: SIGKILL mid-shift resumes without repeating finished work',
   const runsDir = join(dir, 'runs');
   const cli = new URL('../bin/foreman.mjs', import.meta.url).pathname;
   const args = [cli, 'shift', '--target-dir', target, '--runs-dir', runsDir,
-    '--duration-ms', '60000', '--poll-ms', '200', '--heartbeat-ms', '200', '--run-id', 'plug-test'];
+    '--duration-ms', '60000', '--poll-ms', '200', '--heartbeat-ms', '200', '--run-id', 'plug-test',
+    '--allow-local-done', '--allow-unconfigured-sonar'];
   const first = spawn('node', args, { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 4000));
   first.kill('SIGKILL');
   await new Promise((r) => first.on('exit', r));
 
-  const second = spawn('node', [...args.slice(0, -4), '--duration-ms', '3000', '--poll-ms', '200', '--heartbeat-ms', '200', '--run-id', 'plug-test'], { stdio: 'ignore' });
+  const second = spawn('node', [cli, 'shift', '--target-dir', target, '--runs-dir', runsDir,
+    '--duration-ms', '3000', '--poll-ms', '200', '--heartbeat-ms', '200', '--run-id', 'plug-test',
+    '--allow-local-done', '--allow-unconfigured-sonar'], { stdio: 'ignore' });
   await new Promise((r) => second.on('exit', r));
 
   const logPath = join(runsDir, 'plug-test', 'shift.jsonl');

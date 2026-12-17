@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { redactSecrets, safeError } from './security.mjs';
 
 export function tirionAvailable() {
   try {
@@ -22,7 +23,7 @@ export function runTirion(prompt, cwd, timeoutMs = 10 * 60 * 1000) {
     timeout: timeoutMs,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  return out.slice(-4000);
+  return redactSecrets(out).slice(-4000);
 }
 
 const codemods = {
@@ -50,7 +51,7 @@ const codemods = {
   },
 };
 
-export function applyFix(item, worktree, { useTirion = true } = {}) {
+export function applyFix(item, worktree, { useTirion = true, requireTirion = false } = {}) {
   const codemod = codemods[item.rule];
   if (codemod) {
     const summary = codemod(item, worktree);
@@ -65,10 +66,13 @@ export function applyFix(item, worktree, { useTirion = true } = {}) {
         );
         tirionNote = 'tirion reviewed the codemod in the worktree';
       } catch (err) {
-        tirionNote = `tirion review failed (${err.message.slice(0, 120)}); codemod kept for verifier`;
+        tirionNote = `tirion review failed (${safeError(err, 120)}); codemod kept for verifier`;
+        if (requireTirion) throw new Error(tirionNote);
       }
+    } else if (requireTirion) {
+      throw new Error('tirion required for a qualifying shift but not available on this host');
     }
-    return { summary, tirionNote };
+    return { summary, tirionNote, tirionUsed: tirionNote.startsWith('tirion reviewed') };
   }
   if (useTirion && tirionAvailable()) {
     runTirion(
@@ -77,13 +81,40 @@ export function applyFix(item, worktree, { useTirion = true } = {}) {
         'quality gate. Do not commit secrets. Keep SonarQube checks passing.',
       worktree,
     );
-    return { summary: 'tirion headless fix applied', tirionNote: 'tirion --prompt' };
+    return { summary: 'tirion headless fix applied', tirionNote: 'tirion --prompt', tirionUsed: true };
   }
   throw new Error(`no deterministic codemod for ${item.rule} and tirion unavailable`);
 }
 
-export function git(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+export function git(cwd, args, env = {}) {
+  try {
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, ...env },
+    }).trim();
+  } catch (err) {
+    // Git echoes remote URLs (with credentials) in push errors. Never let
+    // a raw git error escape this module.
+    throw new Error(safeError(err, 500));
+  }
+}
+
+// Push without putting the token in argv or in the remote URL: the auth
+// header travels via GIT_CONFIG_* environment variables only.
+export function gitPush(worktree, ownerRepo, token, branch) {
+  const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
+  return git(
+    worktree,
+    ['push', '-u', `https://github.com/${ownerRepo}.git`, branch],
+    {
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
+      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+      GIT_TERMINAL_PROMPT: '0',
+    },
+  );
 }
 
 export function makeWorktree(targetDir, branch, dest) {

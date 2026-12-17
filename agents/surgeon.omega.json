@@ -8,12 +8,7 @@
     "text"
   ],
   "tools": [
-    "tirion_cli",
-    "git_worktree"
-  ],
-  "skills": [
-    "crash-safe-checkpointing",
-    "idempotent-side-effects"
+    "surgeon_fix"
   ],
   "handoffs": [
     "foreman-verifier-reporter"

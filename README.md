@@ -21,6 +21,15 @@ FOREMAN runs that chore unattended overnight and proves what it did.
 | **Surgeon** | Fixes one bounded item in an isolated git worktree. Tier-A fixes use deterministic codemods reviewed by **Tirion**; everything else is handed to the Tirion CLI headlessly (`tirion --prompt`), where SonarQube/Vortex checks the change as it is written. |
 | **Verifier + Reporter** | Runs tests, a secret scan and a diff guard, checks the SonarQube quality gate policy, and opens/updates a PR **idempotently** (search by branch first — never a duplicate) only when everything is green. Failures are retried once with evidence, then parked with an honest reason in the morning report. |
 
+Each shift cycle runs as a real **Omega workflow** (`defineWorkflow` from
+`@future-agi/omega-core`): Scout/Foreman/Surgeon/Verifier are Omega tool
+steps doing the actual work, with an Omega agent step reporting every
+handoff and a checkpoint after each step. Workflow runs are persisted to
+`runs/<run-id>/omega-workflows.json` via Omega's `FileWorkflowRunStore`.
+The agent specs in `agents/*.omega.json` name the same tools
+(`scout_cycle`, `foreman_dispatch`, `surgeon_fix`, `verifier_publish`),
+which are registered through the SDK in `src/shift.mjs`.
+
 **Nothing merges unless SonarQube passes.** A human merges; the gate decides
 what may merge.
 
@@ -31,7 +40,16 @@ what may merge.
 - Idempotency key = fingerprint + branch, so a restart never redoes finished
   work and never duplicates a PR.
 - The shift log (`runs/<run-id>/shift.jsonl`) is **hash-chained** with
-  5-minute heartbeats — tamper-evident proof of the unattended window.
+  5-minute heartbeats on an independent timer — tamper-evident proof of
+  the unattended window.
+- **Secrets fail closed.** Every log line, queue checkpoint, error and PR
+  body is redacted (`src/security.mjs`: `gho_`/`ghp_`/`github_pat_` tokens,
+  credential URLs, Authorization headers, provider keys) and re-scanned
+  before it is written; git pushes authenticate via an environment
+  header, never a token in argv or the remote URL. A PR failure is
+  retried/parked — never counted as done. No SonarQube project or a
+  non-OK gate blocks the PR; the `--allow-*` flags exist only for local
+  non-qualifying runs and are recorded in the log.
 - `npm test` includes a real SIGKILL pull-the-plug test: kill the shift
   mid-run, restart with the same run-id, finished items are not repeated and
   the log chain still verifies.
@@ -51,6 +69,8 @@ node bin/foreman.mjs shift \
   --target-dir ../foreman-target-service \
   --target-repo sdwous/foreman-target-service \
   --sonar-project <your-sonarcloud-project-key> \
+  --omega-model ollama:qwen2.5:3b \
+  --require-tirion \
   --duration-ms 21600000        # 6 hours, unattended
 node bin/foreman.mjs verify-log runs/<run-id>/shift.jsonl
 ```
