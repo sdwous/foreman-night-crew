@@ -1,7 +1,15 @@
 # FOREMAN — Night Crew for Code Quality
 
-**Omega runs the shift. Tirion fixes the code. SonarQube decides what merges.
-You wake up to green PRs — or an honest report of why not.**
+**Omega runs the shift. Tirion reviews/fixes the code on a qualifying run.
+SonarQube decides what merges. You wake up to green PRs — or an honest
+report of why not.**
+
+> Honest status (17 Dec 2026): the runtime below is implemented and tested
+> locally, but the qualifying evidence is not complete yet — no SonarQube
+> Cloud gate result, no clean ≥6-hour unattended log, and no demo video
+> are linked yet. See [Evidence](#evidence) for exactly what is proven
+> and what is still TBD. Nothing in this README should be read as
+> claiming those artifacts already exist.
 
 Built for the [Night Shift hackathon](https://www.wemakedevs.org/hackathons/nightshift)
 (WeMakeDevs × Sonar × Future AGI), 17–24 December 2026.
@@ -18,17 +26,22 @@ FOREMAN runs that chore unattended overnight and proves what it did.
 |---|---|
 | **Scout** | Reads SonarQube Cloud issues + quality gate, GitHub open PRs, and local docs drift / leftover `console.log`. Every finding becomes a work item with a stable `sha256` fingerprint and an evidence link. Deterministic code decides — no LLM claims. |
 | **Foreman** | Durable queue with leases, a nightly budget, max 2 attempts per item, dead-letter with reasons. Checkpointed to disk after every mutation. **Auto-merge is OFF** and stays off. |
-| **Surgeon** | Fixes one bounded item in an isolated git worktree. Tier-A fixes use deterministic codemods reviewed by **Tirion**; everything else is handed to the Tirion CLI headlessly (`tirion --prompt`), where SonarQube/Vortex checks the change as it is written. |
+| **Surgeon** | Fixes one bounded item in an isolated git worktree. Tier-A fixes use deterministic codemods; on a qualifying shift (`--require-tirion`) **Tirion must review the codemod in the worktree** or the item fails — there is no silent codemod-only fallback. Non-Tier-A items are handed to the Tirion CLI headlessly (`tirion --prompt`). Without `--require-tirion` a local run may apply codemods only, and the log records `tirionUsed: false`; such a run is non-qualifying. |
 | **Verifier + Reporter** | Runs tests, a secret scan and a diff guard, checks the SonarQube quality gate policy, and opens/updates a PR **idempotently** (search by branch first — never a duplicate) only when everything is green. Failures are retried once with evidence, then parked with an honest reason in the morning report. |
 
-Each shift cycle runs as a real **Omega workflow** (`defineWorkflow` from
-`@future-agi/omega-core`): Scout/Foreman/Surgeon/Verifier are Omega tool
-steps doing the actual work, with an Omega agent step reporting every
-handoff and a checkpoint after each step. Workflow runs are persisted to
-`runs/<run-id>/omega-workflows.json` via Omega's `FileWorkflowRunStore`.
-The agent specs in `agents/*.omega.json` name the same tools
-(`scout_cycle`, `foreman_dispatch`, `surgeon_fix`, `verifier_publish`),
-which are registered through the SDK in `src/shift.mjs`.
+Each shift cycle runs as a real **Omega workflow** (`defineWorkflow` +
+`createOmega().runWorkflow()` from `@future-agi/omega-core`, wired in
+`src/shift.mjs`): Scout/Foreman/Surgeon/Verifier are Omega tool steps
+(`scout_cycle`, `foreman_dispatch`, `surgeon_fix`, `verifier_publish`)
+doing the actual deterministic work, interleaved with Omega agent steps
+that report each handoff. The default Omega model is `echo` (no LLM
+inference; pass `--omega-model ollama:...` for a local model), so the
+agent steps are reporting steps, not decision-makers — queue, codemod,
+and gate decisions stay in deterministic code. Workflow runs are
+persisted to `runs/<run-id>/omega-workflows.json` via Omega's
+`FileWorkflowRunStore`, and each cycle is logged as an `omega-cycle`
+event. The specs in `agents/*.omega.json` describe the same four roles
+and tool names for `omega validate`.
 
 **Nothing merges unless SonarQube passes.** A human merges; the gate decides
 what may merge.
@@ -39,17 +52,22 @@ what may merge.
   dead process is released on restart.
 - Idempotency key = fingerprint + branch, so a restart never redoes finished
   work and never duplicates a PR.
-- The shift log (`runs/<run-id>/shift.jsonl`) is **hash-chained** with
-  5-minute heartbeats on an independent timer — tamper-evident proof of
-  the unattended window.
+- The shift log (`runs/<run-id>/shift.jsonl`) is **hash-chained**.
+  Heartbeats run on an independent `setInterval` timer
+  (`--heartbeat-ms`, default 300000 = 5 minutes), separate from the
+  15-minute poll sleep (`--poll-ms`), so the unattended window is
+  evidenced even while a cycle sleeps. (An earlier build only
+  heartbeated at poll spacing; that log is not used as evidence.)
 - **Secrets fail closed.** Every log line, queue checkpoint, error and PR
   body is redacted (`src/security.mjs`: `gho_`/`ghp_`/`github_pat_` tokens,
   credential URLs, Authorization headers, provider keys) and re-scanned
   before it is written; git pushes authenticate via an environment
   header, never a token in argv or the remote URL. A PR failure is
-  retried/parked — never counted as done. No SonarQube project or a
-  non-OK gate blocks the PR; the `--allow-*` flags exist only for local
-  non-qualifying runs and are recorded in the log.
+  retried/parked — never counted as done. **SonarQube fails closed:**
+  no configured project, an unreachable gate, or a non-OK gate all block
+  the PR. The `--allow-unconfigured-sonar` / `--allow-local-done` flags
+  exist only for local non-qualifying runs, are recorded in the
+  shift-start log line, and must not be used for the qualifying shift.
 - `npm test` includes a real SIGKILL pull-the-plug test: kill the shift
   mid-run, restart with the same run-id, finished items are not repeated and
   the log chain still verifies.
@@ -80,8 +98,12 @@ Agent specs live in `agents/*.omega.json` and validate with
 
 The target repo is
 [foreman-target-service](https://github.com/sdwous/foreman-target-service) —
-a sample service with honestly disclosed legacy tech debt. Fixes arrive there
-as `foreman/<fingerprint>` pull requests.
+a small commerce sample service (catalogue, quotes, orders, shipping;
+green test suite on `main`) with honestly disclosed legacy tech debt:
+leftover `console.log` lines, a documented-but-missing `lint` script,
+TODOs, duplicated rounding, and weak error handling. Fixes arrive there
+as `foreman/<fingerprint>` pull requests. **Auto-merge is OFF** — the
+crew opens PRs; a human merges after the SonarQube gate passes.
 
 ## Morning report
 
@@ -90,16 +112,47 @@ Each shift writes `runs/<run-id>/morning-report.md` (+ `.html`) and
 still queued, and the SonarQube gate status. If nothing was fixed, the report
 says so. Nothing is silently dropped.
 
+## Evidence
+
+Proven in this repo today:
+
+- Omega workflow runtime wired in `src/shift.mjs` (see above) and
+  exercised by `npm test`, including a real SIGKILL pull-the-plug test.
+- Fail-closed secret redaction/scan, SonarQube gate, and PR-error
+  handling, with regression tests in `test/foreman.test.mjs`.
+- Target repo with disclosed debt and a green test suite; `scout`
+  against it produces fingerprinted Tier-A work items.
+
+Still TBD — not yet done, no links invented:
+
+- SonarQube Cloud project + quality-gate result on `main`: **TBD**
+  (project not configured yet; until then the verifier fails closed).
+- Tirion evidence from a qualifying `--require-tirion` shift: **TBD**
+  (earlier local runs were codemod-only and are not claimed as
+  Tirion-built evidence).
+- Clean ≥6-hour unattended run log + morning report: **TBD**
+  (the first attempt died early and its log is not publishable;
+  a fresh run is required).
+- Demo video (≤3 minutes, incl. pull-the-plug): **TBD**.
+
 ## Built with
 
-TypeScript-style ESM on Node.js 24 (zero runtime dependencies in the core),
-**Tirion** (Sonar) with Vortex/SonarQube Cloud, **Omega** by Future AGI
-(`@future-agi/omega-core`, `omega-sdk`, `omega-memory`; agent specs in
-`agents/`), GitHub API, Ollama local model for the zero-cost run.
+Plain ESM JavaScript on Node.js ≥ 22.18 (developed on Node 24).
+Runtime dependencies are the Omega packages
+(`@future-agi/omega-core`, `omega-sdk`, `omega-memory`); the queue,
+scout, surgeon codemods, verifier, and reporter are dependency-free
+Node code in `src/`. **Tirion** (Sonar) is invoked as an external CLI
+for review/fixes on qualifying runs, with SonarQube Cloud as the merge
+gate once configured (see Evidence). GitHub API for PRs; optional
+Ollama local model for the zero-cost run.
 
-Other AI tools used during development, disclosed honestly per the rules:
-Muse (Meta AI) assisted with planning and code drafting alongside Tirion.
-Every automated fix in a shift is still gated by tests, secret scan, diff
-guard and the SonarQube quality gate before a PR opens.
+AI tools disclosure, per the hackathon rules: Muse (Meta AI) assisted
+with planning, code drafting, audits, and this README during
+development. Tirion is the in-shift code reviewer/fixer required by
+`--require-tirion`; it was not available for the earliest local runs,
+which is stated plainly above rather than papered over. Every
+automated fix in a shift is gated by tests, secret scan, diff guard,
+and the SonarQube quality gate before a PR opens, and auto-merge
+stays OFF.
 
 MIT licensed.
