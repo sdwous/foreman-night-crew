@@ -136,12 +136,25 @@ test('pull-the-plug: SIGKILL mid-shift resumes without repeating finished work',
     '--duration-ms', '60000', '--poll-ms', '200', '--heartbeat-ms', '200', '--run-id', 'plug-test',
     '--allow-local-done', '--allow-unconfigured-sonar'];
   const first = spawn('node', args, { stdio: 'ignore' });
-  await new Promise((r) => setTimeout(r, 4000));
+  // Omega import + first cycle takes several seconds on a cold host:
+  // wait until real work is durably logged, then pull the plug.
+  const earlyLog = join(runsDir, 'plug-test', 'shift.jsonl');
+  const waitFor = async (needle, timeoutMs) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeoutMs) {
+      try {
+        if (readFileSync(earlyLog, 'utf8').includes(needle)) return true;
+      } catch { /* log not created yet */ }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return false;
+  };
+  assert.ok(await waitFor('"item-done"', 60000), 'first shift finished an item before SIGKILL');
   first.kill('SIGKILL');
   await new Promise((r) => first.on('exit', r));
 
   const second = spawn('node', [cli, 'shift', '--target-dir', target, '--runs-dir', runsDir,
-    '--duration-ms', '3000', '--poll-ms', '200', '--heartbeat-ms', '200', '--run-id', 'plug-test',
+    '--duration-ms', '20000', '--poll-ms', '200', '--heartbeat-ms', '200', '--run-id', 'plug-test',
     '--allow-local-done', '--allow-unconfigured-sonar'], { stdio: 'ignore' });
   await new Promise((r) => second.on('exit', r));
 

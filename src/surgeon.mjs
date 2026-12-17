@@ -107,7 +107,10 @@ export function gitPush(worktree, ownerRepo, token, branch) {
   const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
   return git(
     worktree,
-    ['push', '-u', `https://github.com/${ownerRepo}.git`, branch],
+    // --force only ever rewrites our own foreman/<fingerprint> branch,
+    // so a SIGKILL between push and PR-open resumes cleanly instead of
+    // dying on a non-fast-forward rejection.
+    ['push', '--force', '-u', `https://github.com/${ownerRepo}.git`, branch],
     {
       GIT_CONFIG_COUNT: '1',
       GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
