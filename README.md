@@ -123,17 +123,18 @@ Proven in this repo today:
 - Target repo with disclosed debt and a green test suite; `scout`
   against it produces fingerprinted Tier-A work items.
 
-Still TBD — not yet done, no links invented:
+Crash-resume evidence (23 Dec 2026):
 
-- SonarQube Cloud project + quality-gate result on `main`: **TBD**
-  (project not configured yet; until then the verifier fails closed).
-- Tirion evidence from a qualifying `--require-tirion` shift: **TBD**
-  (earlier local runs were codemod-only and are not claimed as
-  Tirion-built evidence).
-- Clean ≥6-hour unattended run log + morning report: **TBD**
-  (the first attempt died early and its log is not publishable;
-  a fresh run is required).
-- Demo video (≤3 minutes, incl. pull-the-plug): **TBD**.
+- [evidence/MORNING-REPORT.md](evidence/MORNING-REPORT.md) — honest
+  crash-resume report: 6 done / 5 parked, PRs #4–#9, SonarQube gate OK,
+  and the explicit limit (no continuous 6-hour window, no shift-end).
+- [evidence/shift.jsonl](evidence/shift.jsonl) — 1,084-line hash-chained
+  log, 17 Dec 19:59 → 23 Dec 19:06 WIB. Verify:
+  `node bin/foreman.mjs verify-log evidence/shift.jsonl` → ok.
+- SonarQube Cloud: project `sdwous_foreman-night-crew`, quality gate
+  **OK** on `main` —
+  https://sonarcloud.io/summary/overall?id=sdwous_foreman-night-crew&branch=main
+- Demo video (≤3 min): linked from the WeMakeDevs submission.
 
 ## Built with
 
